@@ -110,8 +110,10 @@ repo-root `.env` (see `.env.example`).
 
 - **API Worker**: Workers Builds deploys `worker/` on every push to `main`. By hand:
   `cd worker && npx wrangler deploy`. Secrets are set with `npx wrangler secret put <NAME>`.
-- **Converter stack**: GitHub Actions runs `sam build` and `sam deploy` on every push to `main`
-  (`.github/workflows/ci-cd.yml`). [`.claude/rules/build-test-deploy.md`](.claude/rules/build-test-deploy.md)
+- **Converter stack**: GitHub Actions runs `sam build` and `sam deploy` on a push to `main` when
+  `converter/`, `guard/`, `template.yaml`, `worker/wrangler.jsonc` or the workflow and its detection
+  script changed since the last successful `main` run (`.github/workflows/ci-cd.yml`), and when the
+  workflow is run by hand. [`.claude/rules/build-test-deploy.md`](.claude/rules/build-test-deploy.md)
   covers the parameters, the artefact bucket and deploying by hand.
 
 ## Collections
