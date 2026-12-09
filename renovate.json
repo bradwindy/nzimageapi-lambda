@@ -3,7 +3,8 @@
   "extends": ["config:best-practices", ":semanticCommits"],
   "labels": ["dependencies"],
   "timezone": "Pacific/Auckland",
-  "schedule": ["before 9am on monday"],
+  "schedule": ["every weekend"],
+  "prHourlyLimit": 0,
   "osvVulnerabilityAlerts": true,
   "rebaseWhen": "conflicted",
   "prConcurrentLimit": 10,
@@ -13,12 +14,15 @@
   },
   "lockFileMaintenance": {
     "enabled": true,
+    "description": "With minimumReleaseAge set here, Renovate refreshes each lock with npm install --before=<7 days ago>, so it only moves to versions at least 7 days old. A lock refresh has no single release date, so timestamp-optional stops the stability check waiting forever. If --before fails (a locked package is newer than the cutoff), Renovate retries without it and notes that in the PR, so this stays manual-merge.",
     "automerge": false,
+    "minimumReleaseAge": "7 days",
+    "minimumReleaseAgeBehaviour": "timestamp-optional",
     "schedule": ["before 6am on monday"]
   },
   "packageRules": [
     {
-      "description": "Auto-merge minor/patch PRs when CI passes (7-day wait, stricter than the 3-day default). Lock file maintenance has no such wait for the versions it moves, so it is not automerged.",
+      "description": "Auto-merge minor/patch PRs when CI passes (7-day wait, stricter than the 3-day default). Lock file maintenance has its own 7-day limit above and stays manual-merge (see its description).",
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true,
       "automergeType": "pr",
@@ -36,10 +40,12 @@
       "enabled": false
     },
     {
-      "description": "Auto-merge pin and digest updates once CI passes. Minor and patch updates keep their own 7-day wait above.",
+      "description": "Auto-merge pin and digest updates once CI passes. A digest update is a tag moving to a new commit, so it waits 7 days like minor/patch, which gives time for a hijacked tag to be noticed. Renovate finds no release date for some digests. Those are not held (timestamp-optional), so a digest PR is never stuck unopened.",
       "matchUpdateTypes": ["pin", "pinDigest", "digest"],
       "automerge": true,
-      "automergeType": "pr"
+      "automergeType": "pr",
+      "minimumReleaseAge": "7 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "description": "configure-aws-credentials is invoked only by the credentialed main-branch deploy job, so pull-request CI cannot show that a new pin or digest works. This rule is after the pin/digest automerge rule so it overrides that automerge. It matches depName, which the github-actions manager always sets to owner/repo.",

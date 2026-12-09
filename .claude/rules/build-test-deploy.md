@@ -73,9 +73,17 @@ site (CSRF from a page the developer has open). Open it at `http://127.0.0.1:300
 (cd guard && pip install -r requirements-dev.txt && pytest)
 ```
 
-Stack name `nzimageapi`, region `ap-southeast-2`. GitHub Actions deploys it on every push to
-`main` (`.github/workflows/ci-cd.yml`: tests, `sam build`, a codec check on the built converter,
-`sam deploy`). By hand (needs SAM CLI 1.173.0 or later, the first release that knows the
+Stack name `nzimageapi`, region `ap-southeast-2`. GitHub Actions deploys it on a push to `main`
+(`.github/workflows/ci-cd.yml`: tests, `sam build`, a codec check on the built converter,
+`sam deploy`), but only when the push changes `converter/`, `guard/`, `template.yaml` or
+`worker/wrangler.jsonc` (whose `JP2_CONVERTER_URL` the deploy job checks). The workflow's first
+job, `changes`, runs `.github/scripts/changed-areas.sh` to decide this, and also skips the Worker,
+reviewer and Python/ARM jobs when their own folders are untouched. On `main` it compares against
+the last successful `main` run, not just the previous commit, so a failed deploy (or a queued run
+GitHub dropped) is picked up by the next push. A change to the workflow or that script, a diff it
+can't work out, or a manual run runs every job. To redeploy with no stack
+change (after a failed deploy, or a new `CONVERTER_SIGNING_KEY` or `ALARM_EMAIL`), run the CI/CD
+workflow on `main` from the Actions tab (`workflow_dispatch`). By hand (needs SAM CLI 1.173.0 or later, the first release that knows the
 `python3.15` runtime, CI installs the latest):
 
 ```bash

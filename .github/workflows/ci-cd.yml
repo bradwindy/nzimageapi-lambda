@@ -5,18 +5,79 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Runs every job, and on main the SAM deploy. Use it to redeploy the stack after a failed deploy
+  # or after changing a deploy secret or variable (CONVERTER_SIGNING_KEY, ALARM_EMAIL).
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# Cancel superseded PR runs; never cancel an in-progress main run (which may be deploying).
+# Cancel superseded PR runs; never cancel an in-progress main run (which may be deploying), so main
+# push runs deploy in commit order. GitHub can still drop a queued main run when a newer one queues,
+# so the changes job compares against the last successful main run, not just the previous commit.
+# Manual runs get their own group, so a push can't drop a queued manual redeploy.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Works out which parts of the repo changed, so the jobs below only run for their own area and
+  # the SAM deploy only runs when the stack itself (or the Worker's JP2_CONVERTER_URL) changed. Most
+  # merges are npm-only updates to the Worker (which Workers Builds deploys) or the local-only
+  # reviewer app (which nothing deploys). On main it compares against the last successful main run,
+  # so a failed deploy, or a run that was dropped from the queue, is picked up by the next push.
+  # A change to this workflow, or a manual run, runs everything. No job here is a required check,
+  # so a skipped job never blocks a merge.
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read                      # to find the last successful main run
+    outputs:
+      worker: ${{ steps.areas.outputs.worker }}
+      reviewer: ${{ steps.areas.outputs.reviewer }}
+      lambda: ${{ steps.areas.outputs.lambda }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0                 # the diff needs the merge base
+          filter: blob:none              # history only; the diff below only needs file names
+      - name: Detect changed areas
+        id: areas
+        shell: bash                      # adds pipefail, so a script failure fails the job
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            bash .github/scripts/changed-areas.sh pr "$PR_BASE" "$PR_HEAD" | tee -a "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = "push" ]; then
+            # Last main run (push or manual) that succeeded, so its deploy, if it needed one,
+            # succeeded too. Empty if the lookup fails, which makes the script run everything. If
+            # that commit isn't an ancestor of this one (a re-run of an older run), run everything,
+            # as every main push did before path filtering.
+            base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci-cd.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""' || true)
+            if [ -n "$base" ] && ! git merge-base --is-ancestor "$base" "$GITHUB_SHA" 2>/dev/null; then
+              echo "Last successful run ($base) is not behind this commit, running everything."
+              base=""
+            fi
+            echo "Comparing against the last successful main run: ${base:-none}"
+            bash .github/scripts/changed-areas.sh push "$base" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+          else
+            bash .github/scripts/changed-areas.sh push "" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+          fi
+          # Fail rather than skip every job if the outputs are missing.
+          test "$(grep -cE '^(worker|reviewer|lambda)=(true|false)$' "$GITHUB_OUTPUT")" -eq 3
+
   worker-test:
     name: Worker tests
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -45,6 +106,8 @@ jobs:
 
   python-test:
     name: Python converter tests
+    needs: changes
+    if: needs.changes.outputs.lambda == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -67,6 +130,8 @@ jobs:
   # imports that packaged Pillow on the Lambda's architecture.
   package-converter:
     name: Package converter (ARM64)
+    needs: changes
+    if: needs.changes.outputs.lambda == 'true'
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -116,6 +181,8 @@ jobs:
 
   reviewer-test:
     name: Reviewer tests
+    needs: changes
+    if: needs.changes.outputs.reviewer == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -136,8 +203,9 @@ jobs:
 
   deploy:
     name: Build & deploy (SAM)
-    needs: [python-test]                 # the Worker deploys separately, through Workers Builds
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [changes, python-test]        # the Worker deploys separately, through Workers Builds
+    # Only when the stack changed (see .github/scripts/changed-areas.sh), or when run by hand.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.lambda == 'true'
     runs-on: ubuntu-24.04-arm            # arm64 Python for the converter codec check
     environment: production              # gives an optional approval gate; scopes OIDC sub (see setup)
     permissions:
