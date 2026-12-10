@@ -135,8 +135,9 @@ binding can't start conversions (any Worker on the account could still bind it).
   (`nzimages-media.windybank.net`). A lifecycle rule deletes objects after 5 days, so a copy over 2
   days old is rewritten from R2 (not reconverted) before a slot reuses it. The cap (at most 72
   conversions a day) keeps the converter (2,048 MB) far below the kill switch's GB-second limit.
-- Reads pick a random slot, then the latest slot (and for a batch one more random slot), one at a
-  time, stopping once they have enough. KV allows 100,000 reads a day for the whole account, and
+- Reads pick a random slot, then the previous 5-minute period's slot, then this period's (both
+  without `cacheTtl`, so a miss from before a fill is cached for KV's 60 s default at most), and
+  for a batch one more random slot, one at a time, stopping once they have enough. KV allows 100,000 reads a day for the whole account, and
   most requests make one. When nothing fits (an empty pool, or every
   record excluded), the request takes the live path as before. Slots expire after 2 days, so a
   stopped cron falls back to the live path rather than serving old records forever.
@@ -158,7 +159,7 @@ sources.
   itself (at most 20 per fetch) and stops at 50 per invocation, after which a fetch fails like a
   network error and the strategy falls back to the harvested URL. A live request makes 2
   DigitalNZ calls (1 with a cached count) and at most 2 more for its strategy. A pool request usually
-  makes 1 KV read, at most 3.
+  makes 1 KV read, at most 3 for one image and 4 for a batch.
 - **10 ms CPU.** No DOM parser: `og:image` is read with a regex. Time spent waiting on fetches
   does not count.
 - **6 connections waiting for headers.** Requests run one at a time and unread bodies are

@@ -123,6 +123,24 @@ describe("readPool", () => {
 		expect(await readPool(env.POOL, { n: 1, exclude: new Set(), now, random })).toEqual([entry(1).record]);
 	});
 
+	it("finds the slot the cron filled earlier in the current 5 minutes", async () => {
+		// Live on 2026-12-10: the 03:05 run wrote its slot, and a read at 03:07 must find it.
+		const runStart = 7_000 * FILL_INTERVAL_MS;
+		await fillPool(env.POOL, runStart, async () => ({ entry: entry(5), countChanges: {} }));
+		const random = () => (slotFor(runStart) === 0 ? 0.5 : 0); // the random slot misses
+		const readAt = runStart + 2 * 60 * 1000;
+		expect(await readPool(env.POOL, { n: 1, exclude: new Set(), now: readAt, random })).toEqual([entry(5).record]);
+	});
+
+	it("still finds the previous run's slot before this run has written", async () => {
+		const runStart = 7_000 * FILL_INTERVAL_MS;
+		await fillPool(env.POOL, runStart - FILL_INTERVAL_MS, async () => ({ entry: entry(6), countChanges: {} }));
+		const random = () => 0.5;
+		expect(await readPool(env.POOL, { n: 1, exclude: new Set(), now: runStart + 1000, random })).toEqual([
+			entry(6).record,
+		]);
+	});
+
 	it("never returns a record from an excluded collection", async () => {
 		await env.POOL.put(slotKey(latest), JSON.stringify([entry(1, "TAPUHI"), entry(2, "Canterbury Museum")]));
 		for (let i = 0; i < 10; i++) {
