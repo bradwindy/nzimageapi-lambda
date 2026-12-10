@@ -7,6 +7,7 @@ import { collectionNames } from "../src/collections.ts";
 import worker, { excludeList } from "../src/index.ts";
 import { DIGITALNZ_ENDPOINT, digitalNZ } from "./helpers.ts";
 import { network } from "./network.ts";
+import { POOL_SLOTS, slotFor, slotKey } from "../src/pool.ts";
 
 const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
@@ -98,8 +99,17 @@ describe("GET /image", () => {
 		expect(apiKey).toBe("test-digitalnz-key");
 		expect(queries).toEqual([
 			"?and%5Bcategory%5D%5B%5D=Images&and%5Bprimary_collection%5D%5B%5D=Canterbury%20Museum&page=1&per_page=0",
-			"?and%5Bcategory%5D%5B%5D=Images&and%5Bprimary_collection%5D%5B%5D=Canterbury%20Museum&page=1&per_page=100",
+			"?and%5Bcategory%5D%5B%5D=Images&and%5Bprimary_collection%5D%5B%5D=Canterbury%20Museum&page=1&per_page=20",
 		]);
+	});
+
+	it("fits the image to the max query parameter", async () => {
+		const url = "https://iiif.ehive.com/iiif/2/a%2fb.tif/full/full/0/default.jpg";
+		network.use(digitalNZ(1, [{ ...canterburyRecord, display_collection: "Plain", large_thumbnail_url: url }]));
+		const response = await call("/image?collection=Plain&max=1900", authorized);
+		expect((await response.json<{ large_thumbnail_url: string }>()).large_thumbnail_url).toBe(
+			"https://iiif.ehive.com/iiif/2/a%2fb.tif/full/!2048,2048/0/default.jpg",
+		);
 	});
 
 	it("returns 400 with Swift's message when the image cannot be fetched", async () => {
@@ -122,8 +132,40 @@ describe("ImageApi RPC", () => {
 		expect(await exports.ImageApi.image({ exclude: collectionNames() })).toBeNull();
 	});
 
+	it("images() returns several distinct records, capped at 10", async () => {
+		const latest = (slotFor(Date.now()) - 1 + POOL_SLOTS) % POOL_SLOTS;
+		const entries = Array.from({ length: 14 }, (_, i) => ({
+			record: { id: i, title: "t", large_thumbnail_url: `https://example.com/${i}.jpg` },
+			collection: i % 2 === 0 ? "Canterbury Museum" : "TAPUHI",
+		}));
+		// The read works out the latest slot again, so seed the next one too in case a 5-minute
+		// boundary passes in between.
+		const next = (latest + 1) % POOL_SLOTS;
+		await env.POOL.put(slotKey(latest), JSON.stringify(entries));
+		await env.POOL.put(slotKey(next), JSON.stringify(entries));
+		try {
+			const three = await exports.ImageApi.images({ n: 3 });
+			expect(new Set(three.map((r) => r.id)).size).toBe(3);
+			expect(await exports.ImageApi.images({ n: 50 })).toHaveLength(10);
+			const kept = await exports.ImageApi.images({ n: 10, exclude: ["Canterbury Museum"] });
+			expect(kept.length).toBeGreaterThan(0);
+			expect(kept.every((r) => (r.id ?? 0) % 2 === 1)).toBe(true);
+		} finally {
+			await env.POOL.delete(slotKey(latest));
+			await env.POOL.delete(slotKey(next));
+		}
+	});
+
 	it("lists the collections", async () => {
 		expect(await exports.ImageApi.collections()).toEqual(collectionNames());
+	});
+});
+
+describe("PoolResolver RPC", () => {
+	it("resolves one record for the pool cron", async () => {
+		network.use(digitalNZ(1, [canterburyRecord]));
+		const { entry } = await exports.PoolResolver.resolve({ counts: {}, convert: false });
+		expect(entry?.record.large_thumbnail_url).toBeTruthy();
 	});
 });
 

@@ -36,9 +36,13 @@ The repo name is historical: the API was a Swift Lambda behind API Gateway until
 ## Architecture essentials
 
 - `worker/src/index.ts` handles `GET /image` and `GET /collections`, and exports the
-  `ImageApi` RPC entrypoint (`image({ collection, exclude })`, `collections()`) that the
-  website's service binding calls. RPC has no secret check: only Workers on the same account
-  can call it.
+  `ImageApi` RPC entrypoint (`image({ collection, exclude, maxDim })`, `images({ n, exclude, maxDim })`,
+  `collections()`) that the website's service binding calls. RPC has no secret check: only
+  Workers on the same account can call it.
+- Random picks are served from a **pool** of pre-resolved records in Workers KV (`POOL`),
+  refilled by a `*/5` cron (`worker/src/pool.ts`). It is sized around the account-wide KV
+  limit of 1,000 writes a day, and uses the account's 5th and last Free plan cron trigger. Details
+  in `worker/README.md` ("The pool").
 - Every HTTP request must send a `secret` header matching one `name:secret` pair in the
   `API_CLIENT_SECRETS` Worker secret. It is checked in constant time across *all* entries.
   Missing/empty `API_CLIENT_SECRETS` -> 500 (fail closed), bad/missing header -> 401.
@@ -107,6 +111,9 @@ Secrets live in gitignored `.env`, `.dev.vars`, `samconfig.toml`, and `.consumer
   CPU is 3-8 ms a request, so avoid DOM libraries or anything that parses whole pages: use the
   regex approach in `worker/src/html.ts`. `worker/src/http.ts` enforces the
   subrequest budget, including redirects.
+- The pool's converter copies live in the R2 bucket `nzimages-converted` (5-day lifecycle rule,
+  public at `nzimages-media.windybank.net`). R2 bills past its free tier, so keep the
+  every-4th-run conversion cap and the lifecycle rule.
 - `secrets.required` in `worker/wrangler.jsonc` makes `wrangler deploy` fail until all three
   secrets exist on the Worker. `wrangler dev` only warns.
 - Routing a new collection through the converter requires adding its host to
@@ -114,7 +121,7 @@ Secrets live in gitignored `.env`, `.dev.vars`, `samconfig.toml`, and `.consumer
   strategy change doesn't.
 - Replacing the converter function (for example a `PackageType` change) gives it a new Function
   URL. Update `JP2_CONVERTER_URL` in `worker/wrangler.jsonc` from the stack output and redeploy
-  the Worker.
+  the Worker. Pooled records keep the old URL for up to 12 hours (see `worker/README.md`, "The pool").
 - `template.yaml` deliberately sets **no** `ReservedConcurrentExecutions` (the account's Lambda
   concurrency quota is only 10 and must stay fully unreserved). The one exception is
   runtime-only: `ConverterGuardFunction` sets the converter's reservation to **0** to switch it

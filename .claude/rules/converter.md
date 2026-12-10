@@ -75,6 +75,9 @@ Known limits, accepted for this account's size:
   update the `CONVERTER_SIGNING_KEY` GitHub Actions secret (CI's deploy job passes it as
   `ConverterSigningKey`), and redeploy the stack (run the CI/CD workflow on `main` by hand, since a secret change alone deploys nothing). Converter URLs fail with `403` while the two
   differ.
+  The API's pool (`worker/README.md`, "The pool") holds converter URLs signed at fill time for
+  up to 12 hours, so after a rotation or a converter replacement either wait for the slots to
+  refill or delete the `pool:*` keys.
 
 ## Host allowlist
 

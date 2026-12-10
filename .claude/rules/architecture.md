@@ -30,14 +30,28 @@ Lambda, which lives in git history up to commit `c599d75`.
 `createContext` (`context.ts`) builds one `RequestContext` per API request: a new `Http` (so a new
 subrequest budget), the env bindings, and a logger.
 
+## The pool
+
+Random picks (no `collection`) are served from pre-resolved records in the `POOL` KV namespace.
+A `*/5` cron runs `fillPool` (`pool.ts`), which fans out 12 `resolveForPool` calls through
+`ctx.exports.PoolResolver` (a separate entrypoint, so the website's `ImageApi` binding can't start conversions; each its own invocation, so its own CPU and subrequest budget) and writes
+one of 144 slots. `requestImages` (`api.ts`) reads the pool first and falls back to the live
+path (`requestImage`, steps 3 to 5 above) when nothing fits. Budgets, the count snapshot and the
+R2 copies of converter output are in `worker/README.md` ("The pool"). Watch the account's KV
+writes (1,000 a day shared by every Worker) before adding writes.
+
 ## RPC entrypoint
 
 `ImageApi` (`index.ts`) is a `WorkerEntrypoint` for service bindings. The website Worker
 `nzimages-web` (separate repo) binds it and calls:
 
-- `image({ collection, exclude })`: both optional. Returns exactly the object `GET /image`
-  serialises, or `null` where `/image` would return `400`. Same `requestImage` path and precedence.
+- `image({ collection, exclude, maxDim })`: all optional. Returns exactly the object `GET /image`
+  serialises, or `null` where `/image` would return `400`. Same `requestImages` path (pool first
+  for random picks) and precedence.
+- `images({ n, exclude, maxDim })`: up to 10 distinct records in one call, `[]` for none.
 - `collections()`: the same list as `GET /collections`.
+
+`maxDim` (and `GET /image?max=`) is a screen-size hint, see `sizing.ts`.
 
 There is no secret check on RPC. Only Workers on the same Cloudflare account can hold the binding.
 `exclude` is an array here, so it can name a collection that contains a comma.
@@ -54,13 +68,13 @@ only see collections in this table. An explicit `collection` can name any Digita
 
 DigitalNZ has no random sort, so `newResult` never asks for "a page of random results". Instead:
 
-1. First request: `per_page=0` against `https://api.digitalnz.org/records.json`, filtered to
+1. First request (skipped when the pool's `counts` snapshot has a count under a day old): `per_page=0` against `https://api.digitalnz.org/records.json`, filtered to
    `category=Images` and the chosen `primary_collection`, with the key sent as the
    `Authentication-Token` header. This only reads `result_count`.
-2. `pageCount(resultCount, 100)` ceiling-divides, capped at DigitalNZ's hard `page <= 50000` limit.
+2. `pageCount(resultCount, RESULTS_PER_PAGE)` (20, to keep the parsed JSON small) ceiling-divides, capped at DigitalNZ's hard `page <= 50000` limit.
    Zero pages throws `noResults`.
 3. Fetch a random page in `1...pageCount`, then pick a random record within what that page
-   actually returned. The last page is often short, so this samples the real page size, not 100.
+   actually returned. The last page is often short, so this samples the real page size, not 20.
 
 ## Models and parsing
 
@@ -146,7 +160,7 @@ The Worker runs on the Cloudflare Workers Free plan, which never bills.
 
 A WAF rate-limiting rule on the `windybank.net` zone, limited to the `nzimages` and `nzimages-api`
 hostnames, blocks an IP that sends more than 30 requests in 10 s to `/image`, `/collections`,
-`/api/image` or `/api/collections`, for 10 s. See `docs/ACCESS-CONTROL.md` §8.
+`/api/image`, `/api/images` or `/api/collections`, for 10 s. See `docs/ACCESS-CONTROL.md` §8.
 
 ## Known bugs carried over from Swift
 

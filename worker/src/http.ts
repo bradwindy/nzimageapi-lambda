@@ -104,6 +104,59 @@ export class Http {
 		return this.#probe(endpoint, "GET", { Range: "bytes=0-0" });
 	}
 
+	/**
+	 * A plain GET of a whole body, for copying a converted image into storage. Returns null on a
+	 * network failure, a non-2xx status, or a body over `maxBytes`.
+	 */
+	async fetchBytes(
+		endpoint: string,
+		{ timeoutMs, maxBytes }: { timeoutMs: number; maxBytes: number },
+	): Promise<{ contentType: string | null; body: ArrayBuffer } | null> {
+		try {
+			const response = await this.#send(endpoint, {
+				method: "GET",
+				headers: { Accept: "image/*", "User-Agent": API_USER_AGENT },
+				timeoutMs,
+			});
+			const length = Number(response.headers.get("content-length") ?? "0");
+			if (response.status < 200 || response.status >= 300 || length > maxBytes) {
+				await response.body?.cancel();
+				return null;
+			}
+			// Read in chunks and stop past maxBytes, so a body with no content-length can't fill memory.
+			const reader = response.body?.getReader();
+			if (reader === undefined) return null;
+			const chunks: Uint8Array[] = [];
+			let size = 0;
+			let complete = false;
+			try {
+				for (;;) {
+					const { done, value } = await reader.read();
+					if (done) {
+						complete = true;
+						break;
+					}
+					size += value.byteLength;
+					if (size > maxBytes) return null;
+					chunks.push(value);
+				}
+			} finally {
+				// Any early exit (over the cap, a timeout, a reset) closes the connection now.
+				if (!complete) await reader.cancel().catch(() => {});
+			}
+			if (size === 0) return null;
+			const body = new Uint8Array(size);
+			let offset = 0;
+			for (const chunk of chunks) {
+				body.set(chunk, offset);
+				offset += chunk.byteLength;
+			}
+			return { contentType: response.headers.get("content-type"), body: body.buffer };
+		} catch {
+			return null;
+		}
+	}
+
 	async #probe(endpoint: string, method: "GET" | "HEAD", headers: Record<string, string>): Promise<ProbeResult> {
 		try {
 			const response = await this.#send(endpoint, {
