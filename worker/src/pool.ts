@@ -184,7 +184,8 @@ function isPoolEntry(value: unknown): value is PoolEntry {
 
 async function readSlot(pool: KVNamespace, slot: number, cached = true): Promise<PoolEntry[]> {
 	try {
-		// The latest slot is read uncached: KV would otherwise cache a miss from before it was filled.
+		// Recent slots skip cacheTtl, so a miss from before their fill is cached for KV's 60 s
+		// default at most, not READ_CACHE_TTL_SECONDS.
 		const value = await pool.get<unknown>(
 			slotKey(slot),
 			cached ? { type: "json", cacheTtl: READ_CACHE_TTL_SECONDS } : { type: "json" },
@@ -214,8 +215,9 @@ export interface ReadPoolOptions {
 
 /**
  * Up to `n` distinct pool records not in an excluded collection. Reads a random slot, then (if
- * that wasn't enough) the most recently filled slot, which exists whenever the cron is running.
- * For a batch, one more random slot if still short. Returns [] when the pool has nothing that fits.
+ * that wasn't enough) the previous period's slot, which exists whenever the cron is running, then
+ * this period's, which the cron writes once its resolves finish (seconds, or minutes on a slow
+ * run). For a batch, one more random slot if still short. Returns [] when the pool has nothing that fits.
  */
 export async function readPool(
 	pool: KVNamespace,
@@ -226,9 +228,11 @@ export async function readPool(
 		!excluded.has(entry.collection.normalize("NFC")) &&
 		!excluded.has((entry.record.display_collection ?? "").normalize("NFC"));
 
-	const latest = mod(slotFor(now) - 1, POOL_SLOTS);
+	const current = slotFor(now);
+	const previous = mod(current - 1, POOL_SLOTS);
+	const recent = new Set([current, previous]);
 	const randomSlot = () => Math.floor(random() * POOL_SLOTS);
-	const slots = n > 1 ? [randomSlot(), latest, randomSlot()] : [randomSlot(), latest];
+	const slots = n > 1 ? [randomSlot(), previous, current, randomSlot()] : [randomSlot(), previous, current];
 
 	const picked: NZImage[] = [];
 	const seen = new Set<string>();
@@ -246,7 +250,7 @@ export async function readPool(
 	// calls make one KV read (the account's Free plan allows 100,000 a day).
 	for (const slot of new Set(slots)) {
 		if (picked.length >= n) break;
-		take(await readSlot(pool, slot, slot !== latest));
+		take(await readSlot(pool, slot, !recent.has(slot)));
 	}
 	return picked;
 }
