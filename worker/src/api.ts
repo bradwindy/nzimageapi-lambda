@@ -1,8 +1,11 @@
 import { collectionNames, filteredCollectionWeights } from "./collections.ts";
-import { type ApiEnv, createContext, type Logger, type RequestContext } from "./context.ts";
+import { type ApiEnv, type CountSnapshot, createContext, type Logger, type RequestContext, SnapshotCounts } from "./context.ts";
 import { newResult } from "./digitalnz.ts";
 import { ApiError, NoEligibleCollectionsError } from "./errors.ts";
+import { logEvent } from "./log.ts";
 import type { NZImage } from "./models.ts";
+import { COUNTS_KEY, READ_CACHE_TTL_SECONDS, readPool } from "./pool.ts";
+import { fitRecord } from "./sizing.ts";
 import { splitNonEmpty } from "./swiftUrl.ts";
 
 const encoder = new TextEncoder();
@@ -50,15 +53,72 @@ export async function image(
 	}
 }
 
+/** The live path's counts: the pool cron's snapshot, read-only here. */
+async function liveCounts(env: ApiEnv): Promise<SnapshotCounts | undefined> {
+	if (env.POOL === undefined) return undefined;
+	try {
+		const snapshot = await env.POOL.get<CountSnapshot>(COUNTS_KEY, { type: "json", cacheTtl: READ_CACHE_TTL_SECONDS });
+		return new SnapshotCounts(snapshot);
+	} catch {
+		return undefined;
+	}
+}
+
+/** Batch requests are capped: each image is a KV read away, but the response must stay small. */
+export const MAX_BATCH = 10;
+
+export interface ImagesOptions {
+	collection?: string;
+	exclude?: Iterable<string>;
+	/** Longest screen side in device pixels, already normalised (see sizing.ts). */
+	maxDim?: number;
+	n?: number;
+}
+
 /**
- * The shared entry for `GET /image` and the RPC method. An explicit `collection` wins and
- * `exclude` is ignored; `exclude` only filters the random pick.
+ * The shared entry for `GET /image`, the RPC `image()` and `images()`. An explicit `collection`
+ * wins, ignores `exclude` and always takes the live path. Otherwise up to `n` records come from
+ * the pool, and when it has nothing that fits, one record from the live path. Returns [] where
+ * `/image` returns 400.
+ */
+export async function requestImages(
+	env: ApiEnv,
+	{ collection, exclude = [], maxDim, n = 1 }: ImagesOptions,
+	log: Logger = console.log,
+): Promise<NZImage[]> {
+	const count = Math.min(MAX_BATCH, Math.max(1, Math.floor(n)));
+	const excluded = collection === undefined ? new Set(exclude) : new Set<string>();
+	const started = Date.now();
+
+	if (collection === undefined && env.POOL !== undefined) {
+		const pooled = await readPool(env.POOL, { n: count, exclude: excluded });
+		if (pooled.length > 0) {
+			logEvent("serve", { source: "pool", requested: count, served: pooled.length, ms: Date.now() - started });
+			return pooled.map((record) => fitRecord(record, maxDim));
+		}
+	}
+
+	const live = await requestImage(env, collection, excluded, log, await liveCounts(env));
+	logEvent("serve", {
+		source: "live",
+		collection: live?.display_collection,
+		requested: count,
+		served: live === null ? 0 : 1,
+		ms: Date.now() - started,
+	});
+	return live === null ? [] : [fitRecord(live, maxDim)];
+}
+
+/**
+ * The live path: resolves one record now. An explicit `collection` wins and `exclude` is ignored;
+ * `exclude` only filters the random pick.
  */
 export async function requestImage(
 	env: ApiEnv,
 	collection: string | undefined,
 	exclude: Iterable<string>,
 	log: Logger = console.log,
+	counts?: SnapshotCounts,
 ): Promise<NZImage | null> {
 	const excluded = collection === undefined ? new Set(exclude) : new Set<string>();
 	const requested = collection === undefined ? "random" : JSON.stringify(collection);
@@ -68,7 +128,16 @@ export async function requestImage(
 	const logged = [...excluded].filter((name) => knownCollections.has(name.normalize("NFC"))).sort();
 	log(`Excluded collections: ${logged.length === 0 ? "none" : logged.join(", ")}`);
 
-	const result = await image(createContext(env, log), collection, excluded);
+	const context = createContext(env, log, counts);
+	const started = Date.now();
+	const result = await image(context, collection, excluded);
+	logEvent("resolve", {
+		source: "live",
+		collection: context.picked ?? collection,
+		ms: Date.now() - started,
+		outcome: result === null ? "failed" : "ok",
+		subrequests: context.http.subrequests,
+	});
 	if (result === null) log(`Failed to get image for collection: ${requested}`);
 	return result;
 }

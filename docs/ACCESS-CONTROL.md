@@ -57,10 +57,10 @@ There are **three separate request paths**, and they're gated differently:
   `https://nzimages-api.windybank.net`). Returns JSON describing a randomly chosen image (title,
   description, thumbnail and large-image URLs). Gated by the per-consumer secret (§4). This is the
   path any consumer other than the website uses, from its own backend.
-- **Image metadata over RPC** (`ImageApi.image()`, `ImageApi.collections()`). The website's path.
+- **Image metadata over RPC** (`ImageApi.images()`, `ImageApi.image()`, `ImageApi.collections()`). The website's path.
   A service binding only connects Workers on the same Cloudflare account, so it has no secret
-  check. The website's browser code calls the website Worker's own `/api/image` and
-  `/api/collections`, same-origin.
+  check. The website's browser code calls the website Worker's own `/api/images`,
+  `/api/image` and `/api/collections`, same-origin.
 - **Image bytes**, for collections that need format conversion (JP2/TIFF to JPEG). The metadata
   contains a URL pointing at `Jp2ConverterFunction`'s public Function URL. That URL is HMAC-signed
   by the API Worker (unrelated to `API_CLIENT_SECRETS`) and is loaded directly by the end user's
@@ -290,7 +290,7 @@ the AWS side, where the converter runs. Each caps a different failure mode.
 | Control | What it caps | Current value | Where |
 |---|---|---|---|
 | Workers Free plan | API **spend** (never bills) and daily **volume** | 100,000 requests/day for the whole account, reset 00:00 UTC. 10 ms CPU and 50 subrequests per request | Cloudflare account plan |
-| WAF rate-limiting rule | Request **rate** per IP | More than 30 requests in 10 s to `/image`, `/collections`, `/api/image` or `/api/collections` blocks that IP for 10 s | `windybank.net` zone, limited to the `nzimages` and `nzimages-api` hostnames, not in this repo. Until `iolab.nz` lapses, a copy on the `iolab.nz` zone covers the old hostnames |
+| WAF rate-limiting rule | Request **rate** per IP | More than 30 requests in 10 s to `/image`, `/collections`, `/api/image`, `/api/images` or `/api/collections` blocks that IP for 10 s | `windybank.net` zone, limited to the `nzimages` and `nzimages-api` hostnames, not in this repo. Until `iolab.nz` lapses, a copy on the `iolab.nz` zone covers the old hostnames |
 | Subrequest budget | Outbound fetches per API request | 50, each redirect hop counted | `worker/src/http.ts` |
 | CloudWatch alarm (converter) | Notifies on, and stops, a converter **spike** | >100 invocations in 5 minutes → email + kill switch | `Jp2ConverterInvocationsAlarm` |
 | Converter kill switch | Converter **spend**: sets its concurrency to 0 on a spike, or when month-to-date usage nears the free tier | 250,000 GB-s, 800,000 requests or 20,000 converter calls a month | `ConverterGuardFunction` (`guard/app.py`), see `.claude/rules/converter.md` |

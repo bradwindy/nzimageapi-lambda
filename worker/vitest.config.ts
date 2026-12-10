@@ -17,5 +17,8 @@ export default defineConfig({
 	],
 	test: {
 		setupFiles: ["test/setup.ts"],
+		// One worker reused across files: per-file isolation cost ~0.7 s a file. Tests clean up the
+		// state they share (KV, R2, MSW handlers) in afterEach.
+		isolate: false,
 	},
 });

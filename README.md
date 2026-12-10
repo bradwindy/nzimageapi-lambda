@@ -54,6 +54,13 @@ Query parameters:
 - `collection=<name>` picks that collection (URL-encoded name).
 - `exclude=<name>,<name>` leaves those collections out of the random pick. Ignored when
   `collection` is set. Names containing a comma can't be excluded this way.
+- `max=<pixels>` is the longest side of the screen the image is for. Where the image host can
+  resize without upscaling (eHive, Auckland Museum's cloudimg), the URL asks for that size,
+  rounded up to a 512 px step within 1024 to 4096. Other URLs are unchanged.
+
+Random picks come from a pool of about 1,700 records that a cron trigger refreshes every 5
+minutes, so they answer fast but repeat more often than before. `collection=` always resolves a
+fresh record.
 
 A `400` means no image could be found for the pick. Try again.
 

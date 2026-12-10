@@ -10,7 +10,11 @@ masters go through the AWS converter Lambda via `JP2_CONVERTER_URL`, signed with
 | Path | What |
 | --- | --- |
 | `src/index.ts` | HTTP handler (`GET /image`, `GET /collections`) and the `ImageApi` RPC entrypoint |
-| `src/api.ts` | Auth, exclude/collection precedence, error logging |
+| `src/api.ts` | Auth, exclude/collection precedence, pool-or-live choice, error logging |
+| `src/pool.ts` | The pool: cron fill (`fillPool`, `resolveForPool`) and reads (`readPool`) |
+| `src/sizing.ts` | Screen-size hints (`max`, `maxDim`) and the hosts that can resize |
+| `src/converted.ts` | Copies converter JPEGs into R2 for the pool |
+| `src/log.ts` | Structured log lines (`resolve`, `serve`, `pool_fill`) |
 | `src/collections.ts` | The `collectionImageCounts` table and the weights derived from it |
 | `src/digitalnz.ts` | Count request, random page, random record |
 | `src/urlProcessor.ts` | Strategy registry, legacy switch, METS parsing, converter signing |
@@ -92,6 +96,7 @@ Bind it in the website's `wrangler.jsonc`:
 
 ```ts
 const image = await env.API.image({ collection: "Te Papa Collections Online" }); // or { exclude: [...] }
+const batch = await env.API.images({ n: 5, exclude: [...], maxDim: 2560 }); // up to 10 records
 const names = await env.API.collections();
 ```
 
@@ -101,12 +106,59 @@ no secret check: only Workers on the same account can hold the binding. `exclude
 so it can name "Te Toi Uku, Crown Lynn and Clayworks Museum", which the comma-separated HTTP
 parameter cannot.
 
+`images({ n, exclude, maxDim })` returns up to `n` (1 to 10) distinct records, or `[]` where
+`/image` would return 400. `maxDim` (on both methods) is the screen's longest side in device
+pixels: it is rounded up to a 512 px step within 1024 to 4096, and URLs from hosts that can
+resize without upscaling (eHive IIIF, cloudimg) are rewritten to fit it. Other URLs are unchanged.
+
+The pool cron's loopback call is a separate entrypoint, `PoolResolver.resolve()`, so the website's
+binding can't start conversions (any Worker on the account could still bind it).
+
+## The pool
+
+`GET /image`, `image()` and `images()` without a `collection` read pre-resolved records from the
+`POOL` KV namespace instead of calling DigitalNZ, so most requests are one KV read.
+
+- A cron trigger (`*/5 * * * *`) runs `fillPool`. It fans out 12 `resolveForPool` calls through
+  `ctx.exports.PoolResolver` (loopback RPC), so each resolve has its own 10 ms CPU and 50-subrequest
+  budget, then writes the records to one of 144 slots (`pool:<n>`, 12 hours of runs). Every
+  resolved record is kept, as the live path would serve it, so each collection's share of the
+  pool follows its weight. `scheduled()` awaits the fill: a cron may run up to 15 minutes.
+- KV writes are the tight limit: 1,000 a day for the whole account, and other Workers use about
+  270. This uses 288 for slots plus about 48 for the `counts` key (new counts are saved every 6th
+  run, a stale count is dropped at once).
+- `counts` holds each collection's DigitalNZ result count for a day, so most resolves skip the
+  `per_page=0` request. When a cached count lands on an empty page (the collection shrank),
+  the page response's real count is used for one retry, so the request still succeeds.
+- On every 4th run, the first resolve may convert: if it lands on a JP2/TIFF record it runs the
+  converter once and copies the JPEG into the `nzimages-converted` R2 bucket, served from `MEDIA_BASE_URL`
+  (`nzimages-media.windybank.net`). A lifecycle rule deletes objects after 5 days, so a copy over 2
+  days old is rewritten from R2 (not reconverted) before a slot reuses it. The cap (at most 72
+  conversions a day) keeps the converter (2,048 MB) far below the kill switch's GB-second limit.
+- Reads pick a random slot, then the latest slot (and for a batch one more random slot), one at a
+  time, stopping once they have enough. KV allows 100,000 reads a day for the whole account, and
+  most requests make one. When nothing fits (an empty pool, or every
+  record excluded), the request takes the live path as before. Slots expire after 2 days, so a
+  stopped cron falls back to the live path rather than serving old records forever.
+- Records repeat more often than live picks: about 1,700 are in the pool at a time.
+- Pooled converter URLs are signed when the slot is filled. After rotating `CONVERTER_SIGNING_KEY`
+  or replacing the converter function, those URLs fail until their slots are refilled (12 hours).
+  To clear them at once, delete the `pool:*` keys:
+  `npx wrangler kv key list --namespace-id d03a6f90e59f43048d7d05da12a0e305 --remote` then
+  `npx wrangler kv bulk delete <file with a JSON array of the pool:* key names> --namespace-id d03a6f90e59f43048d7d05da12a0e305 --remote`.
+
+Structured log lines (`src/log.ts`) record each `resolve` (collection, ms, outcome,
+subrequests), each `serve` (pool or live) and each `pool_fill`. In the dashboard: Workers & Pages,
+nzimages-api, Logs, filter `event = resolve` and group by `collection` to find slow or failing
+sources.
+
 ## Free plan limits
 
 - **50 subrequests per request.** Each redirect hop counts, so `src/http.ts` follows redirects
   itself (at most 20 per fetch) and stops at 50 per invocation, after which a fetch fails like a
-  network error and the strategy falls back to the harvested URL. A normal request makes 2
-  DigitalNZ calls and at most 2 more for its strategy.
+  network error and the strategy falls back to the harvested URL. A live request makes 2
+  DigitalNZ calls (1 with a cached count) and at most 2 more for its strategy. A pool request usually
+  makes 1 KV read, at most 3.
 - **10 ms CPU.** No DOM parser: `og:image` is read with a regex. Time spent waiting on fetches
   does not count.
 - **6 connections waiting for headers.** Requests run one at a time and unread bodies are

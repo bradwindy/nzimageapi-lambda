@@ -11,10 +11,19 @@
 		{ "pattern": "nzimages-api.iolab.nz", "custom_domain": true }
 	],
 	"observability": { "enabled": true },
+	// The pool cron (src/pool.ts). This account's Free plan allows 5 cron triggers and this is the 5th.
+	"triggers": { "crons": ["*/5 * * * *"] },
+	// Pre-resolved records for /image (src/pool.ts).
+	"kv_namespaces": [{ "binding": "POOL", "id": "d03a6f90e59f43048d7d05da12a0e305" }],
+	// Converted JP2/TIFF images (src/converted.ts). A 5-day lifecycle rule on the bucket deletes
+	// them, and the bucket's custom domain is MEDIA_BASE_URL.
+	"r2_buckets": [{ "binding": "CONVERTED", "bucket_name": "nzimages-converted" }],
 	"vars": {
 		// Function URL of the AWS converter Lambda (the nzimageapi stack's Jp2ConverterUrl output). Empty
 		// disables converter routing, so the harvested URL is served.
-		"JP2_CONVERTER_URL": "https://tgd574nbx3wtigjr7dxzpddqlu0kqwul.lambda-url.ap-southeast-2.on.aws/"
+		"JP2_CONVERTER_URL": "https://tgd574nbx3wtigjr7dxzpddqlu0kqwul.lambda-url.ap-southeast-2.on.aws/",
+		// Public custom domain of the nzimages-converted R2 bucket.
+		"MEDIA_BASE_URL": "https://nzimages-media.windybank.net"
 	},
 	"secrets": {
 		"required": ["DIGITALNZ_API_KEY", "API_CLIENT_SECRETS", "CONVERTER_SIGNING_KEY"]
