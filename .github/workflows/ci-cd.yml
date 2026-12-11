@@ -132,7 +132,7 @@ jobs:
     name: Package converter (ARM64)
     needs: changes
     if: needs.changes.outputs.lambda == 'true'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
     steps:
@@ -206,7 +206,7 @@ jobs:
     needs: [changes, python-test]        # the Worker deploys separately, through Workers Builds
     # Only when the stack changed (see .github/scripts/changed-areas.sh), or when run by hand.
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.changes.outputs.lambda == 'true'
-    runs-on: ubuntu-24.04-arm            # arm64 Python for the converter codec check
+    runs-on: ubuntu-26.04-arm            # arm64 Python for the converter codec check
     environment: production              # gives an optional approval gate; scopes OIDC sub (see setup)
     permissions:
       id-token: write                    # required for OIDC
