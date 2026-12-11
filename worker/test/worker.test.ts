@@ -138,7 +138,7 @@ describe("ImageApi RPC", () => {
 			record: { id: i, title: "t", large_thumbnail_url: `https://example.com/${i}.jpg` },
 			collection: i % 2 === 0 ? "Canterbury Museum" : "TAPUHI",
 		}));
-		// The read works out the latest slot again, so seed the next one too in case a 5-minute
+		// The read works out the latest slot again, so seed the next one too in case a 10-minute
 		// boundary passes in between.
 		const next = (latest + 1) % POOL_SLOTS;
 		await env.POOL.put(slotKey(latest), JSON.stringify(entries));

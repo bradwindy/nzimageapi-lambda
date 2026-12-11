@@ -12,7 +12,7 @@
 	],
 	"observability": { "enabled": true },
 	// The pool cron (src/pool.ts). This account's Free plan allows 5 cron triggers and this is the 5th.
-	"triggers": { "crons": ["*/5 * * * *"] },
+	"triggers": { "crons": ["*/10 * * * *"] },
 	// Pre-resolved records for /image (src/pool.ts).
 	"kv_namespaces": [{ "binding": "POOL", "id": "d03a6f90e59f43048d7d05da12a0e305" }],
 	// Converted JP2/TIFF images (src/converted.ts). A 5-day lifecycle rule on the bucket deletes
