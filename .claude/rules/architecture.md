@@ -33,9 +33,10 @@ subrequest budget), the env bindings, and a logger.
 ## The pool
 
 Random picks (no `collection`) are served from pre-resolved records in the `POOL` KV namespace.
-A `*/5` cron runs `fillPool` (`pool.ts`), which fans out 12 `resolveForPool` calls through
+A `*/10` cron runs `fillPool` (`pool.ts`), which fans out 24 `resolveForPool` calls through
 `ctx.exports.PoolResolver` (a separate entrypoint, so the website's `ImageApi` binding can't start conversions; each its own invocation, so its own CPU and subrequest budget) and writes
-one of 144 slots. `requestImages` (`api.ts`) reads the pool first and falls back to the live
+one of 72 slots (one slot write a run, plus the `counts` key at most every 3rd run or when a
+stale count is dropped). `requestImages` (`api.ts`) reads the pool first and falls back to the live
 path (`requestImage`, steps 3 to 5 above) when nothing fits. Budgets, the count snapshot and the
 R2 copies of converter output are in `worker/README.md` ("The pool"). Watch the account's KV
 writes (1,000 a day shared by every Worker) before adding writes.

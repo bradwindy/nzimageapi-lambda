@@ -10,6 +10,7 @@ import {
 	POOL_SLOTS,
 	type PoolEntry,
 	RESOLVES_PER_FILL,
+	RESOLVE_CONCURRENCY,
 	type ResolveArgs,
 	type ResolveResult,
 	fillPool,
@@ -101,12 +102,68 @@ describe("fillPool", () => {
 				return { entry: null, countChanges: {} };
 			});
 		}
-		// Runs 0 and 4 convert, and only one resolve in each: at most 72 conversions a day.
+		// Every 2nd 10-minute run converts, and only one resolve in it: at most 72 conversions a day.
 		expect(converts).toHaveLength(8 * RESOLVES_PER_FILL);
-		expect(converts.filter(Boolean)).toHaveLength(2);
-		expect(converts[0]).toBe(true);
-		expect(converts[4 * RESOLVES_PER_FILL]).toBe(true);
+		expect(converts.filter(Boolean)).toHaveLength(4);
+		for (const run of [0, 2, 4, 6]) expect(converts[run * RESOLVES_PER_FILL]).toBe(true);
 	});
+});
+
+describe("a day of pool fills", () => {
+	const DAY_MS = 24 * 60 * 60 * 1000;
+	const dayStart = 20_000 * DAY_MS;
+
+	it("stays inside the KV write, conversion and service-binding budgets", async () => {
+		// Counts every KV write the cron makes over one UTC day, with a resolver that always
+		// succeeds and always reports a new count. (A dropped stale count is written at once, as
+		// before this change, so a day with many of those writes more.)
+		const writes: string[] = [];
+		const pool = {
+			get: (...args: Parameters<KVNamespace["get"]>) => env.POOL.get(...args),
+			put: (key: string, ...rest: unknown[]) => {
+				writes.push(key);
+				return env.POOL.put(key, ...(rest as [string]));
+			},
+		} as unknown as KVNamespace;
+		let resolves = 0;
+		let conversions = 0;
+		let maxCallsPerRun = 0;
+		let inFlight = 0;
+		let maxInFlight = 0;
+		for (let time = dayStart; time < dayStart + DAY_MS; time += FILL_INTERVAL_MS) {
+			let calls = 0;
+			await fillPool(pool, time, async (args) => {
+				calls++;
+				resolves++;
+				const id = resolves;
+				if (args.convert) conversions++;
+				inFlight++;
+				maxInFlight = Math.max(maxInFlight, inFlight);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				inFlight--;
+				return { entry: entry(id), countChanges: { TAPUHI: { count: id, at: time } } };
+			});
+			maxCallsPerRun = Math.max(maxCallsPerRun, calls);
+		}
+
+		const slotWrites = writes.filter((key) => key !== COUNTS_KEY);
+		const countWrites = writes.filter((key) => key === COUNTS_KEY);
+		// 144 slot writes a day (was 288) and the counts key at most every 30 minutes.
+		expect(slotWrites).toHaveLength(144);
+		// dayStart is a multiple of 3 runs, so the first run's write (empty snapshot) is also a
+		// scheduled one: exactly one write per 30 minutes.
+		expect(countWrites).toHaveLength(48);
+		// Unchanged from the 5-minute schedule: 3,456 records a day, 72 conversions a day,
+		// and the pool holds 12 hours of runs.
+		expect(resolves).toBe(3_456);
+		expect(conversions).toBe(72);
+		expect(POOL_SLOTS * FILL_INTERVAL_MS).toBe(12 * 60 * 60 * 1000);
+		// Cloudflare allows 32 Worker invocations per request: the cron itself plus 31 RPC calls.
+		expect(maxCallsPerRun).toBeLessThanOrEqual(31);
+		// No bigger bursts against DigitalNZ and the sources than the 12 a 5-minute run sent.
+		expect(maxInFlight).toBe(RESOLVE_CONCURRENCY);
+		expect(RESOLVE_CONCURRENCY).toBe(12);
+	}, 30_000);
 });
 
 describe("readPool", () => {
@@ -123,8 +180,9 @@ describe("readPool", () => {
 		expect(await readPool(env.POOL, { n: 1, exclude: new Set(), now, random })).toEqual([entry(1).record]);
 	});
 
-	it("finds the slot the cron filled earlier in the current 5 minutes", async () => {
-		// Live on 2026-12-10: the 03:05 run wrote its slot, and a read at 03:07 must find it.
+	it("finds the slot the cron filled earlier in the current 10 minutes", async () => {
+		// Live on 2026-12-10 (5-minute schedule): the 03:05 run wrote its slot, and a read at 03:07
+		// must find it. Now that is the 03:00 run and a read at 03:02.
 		const runStart = 7_000 * FILL_INTERVAL_MS;
 		await fillPool(env.POOL, runStart, async () => ({ entry: entry(5), countChanges: {} }));
 		const random = () => (slotFor(runStart) === 0 ? 0.5 : 0); // the random slot misses

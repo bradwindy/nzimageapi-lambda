@@ -119,23 +119,29 @@ binding can't start conversions (any Worker on the account could still bind it).
 `GET /image`, `image()` and `images()` without a `collection` read pre-resolved records from the
 `POOL` KV namespace instead of calling DigitalNZ, so most requests are one KV read.
 
-- A cron trigger (`*/5 * * * *`) runs `fillPool`. It fans out 12 `resolveForPool` calls through
+- A cron trigger (`*/10 * * * *`) runs `fillPool`. It fans out 24 `resolveForPool` calls (12 in
+  flight at once, as the old 5-minute runs sent, so sources see no bigger bursts) through
   `ctx.exports.PoolResolver` (loopback RPC), so each resolve has its own 10 ms CPU and 50-subrequest
-  budget, then writes the records to one of 144 slots (`pool:<n>`, 12 hours of runs). Every
+  budget, then writes the records to one of 72 slots (`pool:<n>`, 12 hours of runs). A request
+  may make at most 32 service-binding calls, so a run can't resolve more than 31. Every
   resolved record is kept, as the live path would serve it, so each collection's share of the
   pool follows its weight. `scheduled()` awaits the fill: a cron may run up to 15 minutes.
-- KV writes are the tight limit: 1,000 a day for the whole account, and other Workers use about
-  270. This uses 288 for slots plus about 48 for the `counts` key (new counts are saved every 6th
-  run, a stale count is dropped at once).
+- KV writes are the tight limit: 1,000 a day for the whole account, shared with other Workers.
+  This uses 144 for slots plus up to 48 for the `counts` key (new counts are saved every 3rd run,
+  so every 30 minutes), and one more for each run that drops a stale count or finds no snapshot.
+  On 2026-12-11 the `counts` key took about 25 a day. Until December 2026 the cron ran every 5 minutes with 12
+  resolves and wrote 288 slots a day: batching two runs into one write halved that with the same
+  records a day, pool size and conversions. The old `pool:72`..`pool:143` keys are no longer read
+  and expired through their 2-day TTL.
 - `counts` holds each collection's DigitalNZ result count for a day, so most resolves skip the
   `per_page=0` request. When a cached count lands on an empty page (the collection shrank),
   the page response's real count is used for one retry, so the request still succeeds.
-- On every 4th run, the first resolve may convert: if it lands on a JP2/TIFF record it runs the
+- On every 2nd run, the first resolve may convert: if it lands on a JP2/TIFF record it runs the
   converter once and copies the JPEG into the `nzimages-converted` R2 bucket, served from `MEDIA_BASE_URL`
   (`nzimages-media.windybank.net`). A lifecycle rule deletes objects after 5 days, so a copy over 2
   days old is rewritten from R2 (not reconverted) before a slot reuses it. The cap (at most 72
   conversions a day) keeps the converter (2,048 MB) far below the kill switch's GB-second limit.
-- Reads pick a random slot, then the previous 5-minute period's slot, then this period's (both
+- Reads pick a random slot, then the previous 10-minute period's slot, then this period's (both
   without `cacheTtl`, so a miss from before a fill is cached for KV's 60 s default at most), and
   for a batch one more random slot, one at a time, stopping once they have enough. KV allows 100,000 reads a day for the whole account, and
   most requests make one. When nothing fits (an empty pool, or every

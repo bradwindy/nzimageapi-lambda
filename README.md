@@ -58,7 +58,7 @@ Query parameters:
   resize without upscaling (eHive, Auckland Museum's cloudimg), the URL asks for that size,
   rounded up to a 512 px step within 1024 to 4096. Other URLs are unchanged.
 
-Random picks come from a pool of about 1,700 records that a cron trigger refreshes every 5
+Random picks come from a pool of about 1,700 records that a cron trigger refreshes every 10
 minutes, so they answer fast but repeat more often than before. `collection=` always resolves a
 fresh record.
 
