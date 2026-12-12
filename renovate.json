@@ -10,7 +10,7 @@
   "prConcurrentLimit": 10,
   "abandonmentThreshold": null,
   "constraints": {
-    "npm": "^11.10.0"
+    "npm": "^12.0.0"
   },
   "minimumReleaseAgePackageManagerSync": true,
   "automerge": true,
