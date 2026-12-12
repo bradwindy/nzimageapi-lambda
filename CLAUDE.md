@@ -142,6 +142,25 @@ Secrets live in gitignored `.env`, `.dev.vars`, `samconfig.toml`, and `.consumer
   reads it from the bootstrap stack's outputs. Full detail:
   [`.claude/rules/build-test-deploy.md`](.claude/rules/build-test-deploy.md#deploy-artefact-retention-cost-control).
 
+## Approvals
+
+Bradley pre-approves merging PRs and deploying to production once tests, checks and reviews
+pass. Go ahead without asking, and never ask him to type a go-ahead phrase.
+
+- Merge before deploying, so production matches `main`. Merging deploys by itself: Workers Builds
+  deploys the API Worker on every push to `main`, and CI's SAM job deploys the converter stack when
+  its paths change. Confirm those deploys succeeded rather than deploying again.
+- A deploy by hand (`npx wrangler deploy` in `worker/`, `sam deploy --no-confirm-changeset`, or a
+  `workflow_dispatch` run of CI/CD on `main`) is pre-approved too, for example after a failed
+  deploy or a secret rotation.
+- Still stop and ask before deleting user data or stored records (KV pool keys, R2 objects, S3
+  artefacts), any destructive migration, or anything that spends money (a paid plan, a resource
+  that bills past the free tier).
+- After a merge, clean up: remove the task's worktree and its build products (`node_modules/`,
+  `.aws-sam/`, `.wrangler/`, `.next/`), on the Mac too, and never another task's.
+
+The allow rules in `.claude/settings.json` cover the merge and deploy commands.
+
 ## Where to read more
 
 - [`worker/README.md`](worker/README.md) - the API Worker: files, local dev, tests, scripts, deploy, RPC contract.
