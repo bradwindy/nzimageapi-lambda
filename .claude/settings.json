@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh pr merge *)",
+      "Bash(gh api -X PUT repos/bradwindy/nzimageapi-lambda/pulls/*/merge *)",
+      "Bash(gh workflow run *)",
+      "Bash(gh api -X POST repos/bradwindy/nzimageapi-lambda/actions/workflows/*/dispatches *)",
+      "Bash(npx wrangler deploy)",
+      "Bash(npx wrangler deploy *)",
+      "Bash(npm run deploy)",
+      "Bash(sam build)",
+      "Bash(sam build *)",
+      "Bash(sam deploy *)",
+      "Bash(aws cloudformation deploy --region ap-southeast-2 --stack-name nzimageapi-bootstrap *)"
+    ]
+  }
+}
