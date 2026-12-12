@@ -200,6 +200,11 @@ jobs:
       - run: npm test
       - name: Typecheck
         run: npx tsc --noEmit --pretty false
+      # Renovate merges Next.js and React majors on their own, so prove the production build still works.
+      - name: Next.js build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
 
   deploy:
     name: Build & deploy (SAM)

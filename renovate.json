@@ -9,32 +9,41 @@
   "rebaseWhen": "conflicted",
   "prConcurrentLimit": 10,
   "abandonmentThreshold": null,
+  "constraints": {
+    "npm": "^11.10.0"
+  },
+  "minimumReleaseAgePackageManagerSync": true,
+  "automerge": true,
+  "automergeType": "pr",
   "vulnerabilityAlerts": {
     "prBodyTemplate": "{{{header}}}{{{table}}}{{{configDescription}}}{{{controls}}}{{{warnings}}}{{{notes}}}{{{changelogs}}}{{{footer}}}"
   },
   "lockFileMaintenance": {
     "enabled": true,
-    "description": "With minimumReleaseAge set here, Renovate refreshes each lock with npm install --before=<7 days ago>, so it only moves to versions at least 7 days old. A lock refresh has no single release date, so timestamp-optional stops the stability check waiting forever. If --before fails (a locked package is newer than the cutoff), Renovate retries without it and notes that in the PR, so this stays manual-merge.",
-    "automerge": false,
+    "description": "Merges itself once checks pass, like every Renovate update (Bradley signs off none, 2026-12-12). worker/.npmrc and collection-reviewer-web/.npmrc set min-release-age=7, so npm itself skips releases under 7 days old, indirect ones included, when Renovate rebuilds a lock. minimumReleaseAgePackageManagerSync (top level) makes Renovate read that setting (an experimental Renovate option: if a release changes it, recheck this). A lock refresh has no single release date, so timestamp-optional stops the stability check waiting forever.",
+    "automerge": true,
+    "automergeType": "pr",
     "minimumReleaseAge": "7 days",
     "minimumReleaseAgeBehaviour": "timestamp-optional",
     "schedule": ["before 6am on monday"]
   },
   "packageRules": [
     {
-      "description": "Auto-merge minor/patch PRs when CI passes (7-day wait, stricter than the 3-day default). Lock file maintenance has its own 7-day limit above and stays manual-merge (see its description).",
+      "description": "Auto-merge minor/patch PRs when CI passes (7-day wait, stricter than the 3-day default).",
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true,
       "automergeType": "pr",
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Auto-open PRs for major updates; review manually",
+      "description": "Majors merge themselves too once CI passes: Bradley signs off no Renovate update (2026-12-12). A major that fails a check stays open until someone fixes it (see Renovate updates in CLAUDE.md). The caps below still hold back the majors that break things CI can't see.",
       "matchUpdateTypes": ["major"],
-      "automerge": false
+      "automerge": true,
+      "automergeType": "pr",
+      "minimumReleaseAge": "7 days"
     },
     {
-      "description": "TypeScript 7 breaks collection-reviewer-web's Next.js build (Next fails to detect TypeScript, build worker crashes with \"The id argument must be of type string\"). Reviewer unit tests and tsc do not run that production build, so keep major TypeScript updates disabled until Next.js/TS7 compatibility is confirmed manually",
+      "description": "TypeScript 7 breaks collection-reviewer-web's Next.js build (Next fails to detect TypeScript, build worker crashes with \"The id argument must be of type string\"). CI's reviewer-test job now runs next build, so a TS7 PR would only sit failing: keep major TypeScript updates disabled until Next.js supports TS7",
       "matchPackageNames": ["typescript"],
       "matchUpdateTypes": ["major"],
       "enabled": false
@@ -46,18 +55,6 @@
       "automergeType": "pr",
       "minimumReleaseAge": "7 days",
       "minimumReleaseAgeBehaviour": "timestamp-optional"
-    },
-    {
-      "description": "configure-aws-credentials is invoked only by the credentialed main-branch deploy job, so pull-request CI cannot show that a new pin or digest works. This rule is after the pin/digest automerge rule so it overrides that automerge. It matches depName, which the github-actions manager always sets to owner/repo.",
-      "matchManagers": ["github-actions"],
-      "matchDepNames": ["aws-actions/configure-aws-credentials"],
-      "automerge": false
-    },
-    {
-      "description": "The other actions the deploy job runs share its OIDC token and, in post steps, the AWS deploy credentials. Passing pull-request CI can't show that new action code is safe to run there, so their updates also wait for a review.",
-      "matchManagers": ["github-actions"],
-      "matchDepNames": ["actions/checkout", "actions/setup-python", "aws-actions/setup-sam"],
-      "automerge": false
     },
     {
       "description": "Workers Builds deploys the Worker on its default Node (24 as of November 2026), and CI pins node-version 24 to match it (see the worker-test job). Hold Node, and the reviewer's @types/node, on 24 until the Workers Builds default moves past 24. The worker's @types/node is not capped: it is already on 26 and only types worker/scripts. The github-actions manager reports setup-node's node-version as depName node (packageName actions/node-versions).",
