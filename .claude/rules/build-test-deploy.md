@@ -91,8 +91,10 @@ sam build                      # needs network access to PyPI (run unsandboxed h
 sam deploy                     # will prompt a changeset y/N, see below
 ```
 
-This environment has no tty for interactive prompts: show the user the changeset, get explicit
-confirmation, then re-run with `sam deploy --no-confirm-changeset`.
+This environment has no tty for interactive prompts, so run `sam deploy --no-confirm-changeset`.
+Bradley pre-approves production deploys (CLAUDE.md, "Approvals"), so don't stop to show him the
+changeset. Read it yourself first (`sam deploy --no-execute-changeset` prints it) and only ask if
+it deletes something that holds data or adds a resource that can bill.
 
 Parameters (`ConverterSigningKey`, `AlarmEmail`, and the `Converter*`/`Guard*` thresholds) come
 from `--parameter-overrides` or the gitignored `samconfig.toml`. Never hardcode or commit them.
