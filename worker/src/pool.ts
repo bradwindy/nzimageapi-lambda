@@ -16,18 +16,26 @@ import type { NZImage } from "./models.ts";
 // The pool: a cron trigger resolves records ahead of time and stores them in KV, so a viewer's
 // request is one KV read instead of two DigitalNZ calls plus the collection's scraping.
 //
-// Sized for the Workers Free plan, shared by the whole account: KV allows 1,000 writes a day
-// (other Workers use ~270), so one slot is written per 5-minute run (288 a day). Each run fans
-// out RESOLVES_PER_FILL resolves through loopback RPC, each its own invocation with its own
-// 10 ms CPU and 50-subrequest budget.
+// Sized for the Workers Free plan, shared by the whole account: KV allows 1,000 writes a day,
+// so one slot is written per 10-minute run (144 a day). Each run fans out RESOLVES_PER_FILL
+// resolves through loopback RPC, each its own invocation with its own 10 ms CPU and
+// 50-subrequest budget. A request may make at most 32 service-binding calls, so a run can't
+// resolve more than 31.
 
-export const POOL_SLOTS = 144; // 12 hours of 5-minute runs
-export const FILL_INTERVAL_MS = 5 * 60 * 1000;
-export const RESOLVES_PER_FILL = 12;
+export const POOL_SLOTS = 72; // 12 hours of 10-minute runs
+export const FILL_INTERVAL_MS = 10 * 60 * 1000;
+export const RESOLVES_PER_FILL = 24;
+/**
+ * Resolves in flight at once. Kept at the 12 the 5-minute schedule sent per run, so DigitalNZ and
+ * the scraped sources see no bigger bursts than before. Live runs took 4.5 s (median) and 54 s
+ * (max) for 12, so 24 finish well inside the 10-minute interval.
+ */
+export const RESOLVE_CONCURRENCY = 12;
 /** Pre-convert JP2/TIFF records only on every Nth run, to keep the converter Lambda in its free tier. */
-export const CONVERT_EVERY_N_FILLS = 4;
-/** Count snapshot writes are limited to every Nth run, to save KV writes. */
-export const COUNTS_WRITE_EVERY_N_FILLS = 6;
+export const CONVERT_EVERY_N_FILLS = 2;
+/** Count snapshot writes are limited to every Nth run (every 30 minutes), to save KV writes. A
+ * dropped (stale) count, or an empty snapshot, is written at once. */
+export const COUNTS_WRITE_EVERY_N_FILLS = 3;
 /** A slot no cron run has refreshed for this long expires, and requests fall back to the live path. */
 export const SLOT_TTL_SECONDS = 2 * 24 * 60 * 60;
 /** Edge cache time for KV reads. Slots change every 12 hours, so a few minutes stale is harmless. */
@@ -113,8 +121,8 @@ export async function fillPool(
 	// well inside the converter's free tier.
 	const convert = mod(run, CONVERT_EVERY_N_FILLS) === 0;
 
-	const settled = await Promise.allSettled(
-		Array.from({ length: RESOLVES_PER_FILL }, (_, i) => resolveOne({ counts, convert: convert && i === 0 })),
+	const settled = await settleWithConcurrency(RESOLVES_PER_FILL, RESOLVE_CONCURRENCY, (i) =>
+		resolveOne({ counts, convert: convert && i === 0 }),
 	);
 
 	const entries: PoolEntry[] = [];
@@ -155,6 +163,28 @@ export async function fillPool(
 		ms: Date.now() - started,
 	});
 	return entries.length;
+}
+
+/** Runs `task(0..count-1)` with at most `limit` in flight, settling each like Promise.allSettled. */
+async function settleWithConcurrency<T>(
+	count: number,
+	limit: number,
+	task: (index: number) => Promise<T>,
+): Promise<PromiseSettledResult<T>[]> {
+	const results: PromiseSettledResult<T>[] = new Array(count);
+	let next = 0;
+	const worker = async () => {
+		while (next < count) {
+			const index = next++;
+			try {
+				results[index] = { status: "fulfilled", value: await task(index) };
+			} catch (reason) {
+				results[index] = { status: "rejected", reason };
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(limit, count) }, worker));
+	return results;
 }
 
 /** Merges one resolve's count changes into the run's. The newest count wins, and a delete wins. */
@@ -246,7 +276,7 @@ export async function readPool(
 		}
 	};
 
-	// One slot at a time, stopping once there are enough: a slot holds up to 12 records, so most
+	// One slot at a time, stopping once there are enough: a slot holds up to 24 records, so most
 	// calls make one KV read (the account's Free plan allows 100,000 a day).
 	for (const slot of new Set(slots)) {
 		if (picked.length >= n) break;
