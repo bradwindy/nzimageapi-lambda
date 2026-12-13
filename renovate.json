@@ -20,7 +20,7 @@
   },
   "lockFileMaintenance": {
     "enabled": true,
-    "description": "Merges itself once checks pass, like every Renovate update (Bradley signs off none, 2026-12-12). worker/.npmrc and collection-reviewer-web/.npmrc set min-release-age=7, so npm itself skips releases under 7 days old, indirect ones included, when Renovate rebuilds a lock. minimumReleaseAgePackageManagerSync (top level) makes Renovate read that setting (an experimental Renovate option: if a release changes it, recheck this). A lock refresh has no single release date, so timestamp-optional stops the stability check waiting forever.",
+    "description": "Merges itself once checks pass, like every non-major Renovate update (no sign-off needed). worker/.npmrc and collection-reviewer-web/.npmrc set min-release-age=7, so npm itself skips releases under 7 days old, indirect ones included, when Renovate rebuilds a lock. minimumReleaseAgePackageManagerSync (top level) makes Renovate read that setting (an experimental Renovate option: if a release changes it, recheck this). A lock refresh has no single release date, so timestamp-optional stops the stability check waiting forever.",
     "automerge": true,
     "automergeType": "pr",
     "minimumReleaseAge": "7 days",
@@ -36,9 +36,9 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Majors merge themselves too once CI passes: Bradley signs off no Renovate update (2026-12-12). A major that fails a check stays open until someone fixes it (see Renovate updates in CLAUDE.md). The caps below still hold back the majors that break things CI can't see.",
+      "description": "Majors open a PR but never merge themselves: Bradley approves each major (his rule, 2026-12-13). Everything else still merges on its own once CI passes. See Renovate updates in CLAUDE.md. The caps below still hold back the majors that break things CI can't see.",
       "matchUpdateTypes": ["major"],
-      "automerge": true,
+      "automerge": false,
       "automergeType": "pr",
       "minimumReleaseAge": "7 days"
     },

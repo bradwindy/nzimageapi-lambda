@@ -163,16 +163,17 @@ The allow rules in `.claude/settings.json` cover the merge and deploy commands.
 
 ## Renovate updates
 
-Renovate updates need no sign-off from Bradley, ever (his rule, 2026-12-12). `renovate.json` merges
-every update type on its own once CI passes, after a 7-day wait where Renovate knows the release
-date: majors, digests, lock file maintenance and the deploy job's actions included. A merge deploys
-as usual. Pull-request CI never runs the deploy job, so watch the main run after an Action update
+Renovate updates stay automatic and need no sign-off from Bradley, **except majors**, which he
+approves one by one (his rule, 2026-12-13). `renovate.json` merges every other update type on its
+own once CI passes, after a 7-day wait where Renovate knows the release date: minor, patch, digests,
+lock file maintenance and the deploy job's actions included. A merge deploys as usual. A major opens
+a PR and waits: once its checks pass, ask Bradley in the project chat and merge only on his yes. Pull-request CI never runs the deploy job, so watch the main run after an Action update
 merges.
 
 - Version caps in `renovate.json` (Node `<25`, TypeScript 7 off) only hold back majors known to break
   something. They are not sign-offs. Lift one once the reason in its description is gone.
 - `worker/.npmrc` and `collection-reviewer-web/.npmrc` set `min-release-age=7`. npm 11.10 or later
-  (Renovate, pinned to npm 11 by `constraints`, and a local `npm install`) then skips releases under
+  (Renovate, pinned to npm 12 by `constraints`, and a local `npm install`) then skips releases under
   7 days old, indirect ones too. `npm ci` still installs whatever the lock file holds. Keep them.
   The worker's npm 10.9.2 (`worker-test`, Workers Builds) ignores the setting with a warning.
 - A lock file refresh fails while package.json pins an exact version under 7 days old, so don't
@@ -180,13 +181,14 @@ merges.
 - Security fixes skip Renovate's 7-day wait: a pip (Pillow) or Actions fix merges as soon as CI
   passes, and an npm fix under 7 days old opens at once but can't build its lock file until day 7,
   then merges itself.
-- A Renovate PR that fails a check stays open. Fix it on a new branch (for example a Python minor:
+- A non-major Renovate PR that fails a check stays open. Fix it on a new branch (for example a Python minor:
   bump CI, `template.yaml` and `converter/Makefile` together), merge once green, and report it. If a
-  merged update breaks the SAM deploy, revert it the same way. Don't ask Bradley first.
+  merged update breaks the SAM deploy, revert it the same way. Don't ask Bradley first. A fix for a
+  failing major waits for his yes like the major itself.
 - Never close a Renovate PR to make it go away (Renovate then ignores that version for good). Close
   one only when your own fix supersedes it.
-- The only Renovate-related things to ask about are the ones under "Approvals": spending money or
-  deleting data.
+- The only Renovate-related things to ask about are majors and the ones under "Approvals":
+  spending money or deleting data.
 
 ## Where to read more
 
