@@ -14,7 +14,7 @@
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "1.10.3",
 		"@msw/cloudflare": "0.2.0",
-		"@types/node": "26.6.11",
+		"@types/node": "26.6.12",
 		"fast-check": "4.11.0",
 		"msw": "3.0.9",
 		"typescript": "7.0.2",
