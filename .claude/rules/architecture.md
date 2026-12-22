@@ -169,7 +169,7 @@ Kept unchanged by the port. Don't describe them as fixed.
 
 - Victoria and Albert Museum image URLs 404.
 - A picked record with a non-string `date` (DigitalNZ sometimes sends nested arrays) fails to
-  decode, so that request returns 400. (Other records on the page no longer matter, see
+  decode, so that request returns 400. (Only the picked record is decoded, see
   `decodeRecordsPage` and `worker/README.md`'s differences from Swift.)
 - The HTTP `exclude` parameter splits on commas, so it can't name
   "Te Toi Uku, Crown Lynn and Clayworks Museum". The RPC `exclude` array can.

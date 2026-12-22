@@ -16,7 +16,7 @@ npm run cf-typegen       # regenerate worker-configuration.d.ts after editing wr
 
 ### Validating collections end-to-end
 
-`check-collections` replaces the old CollectionTester. It requests `/image` for every collection
+`check-collections` requests `/image` for every collection
 (or each `--collection`), checks the JSON and that the image URL loads, and exits 1 on any failure:
 
 ```bash
@@ -103,17 +103,11 @@ from `--parameter-overrides` or the gitignored `samconfig.toml`. Never hardcode 
 ## Deploy artefact retention (cost control)
 
 Every `sam deploy` uploads the packaged code (the converter zip
-~22 MB, the guard) and templates to S3, and versioning is on. Left unmanaged, deploy artefacts
-were the account's only real recurring cost while the running stack sat at $0.00: by 2026-08-24
-there were 29 converter images in ECR (~5.5 GB) and 1.45 GB in S3.
+~22 MB, the guard) and templates to S3, and versioning is on. Without a retention policy those
+artefacts become a recurring cost.
 
-The converter was a container image until October 2026. ECR's free storage is a 12-month
-offer this account no longer has, so even three retained images cost about $0.06 a month. It is
-now a .zip, whose code storage Lambda includes for free. Removing `ConverterRepository` from
-`infra/bootstrap.yaml` does not delete the repository (it was `DeletionPolicy: Retain`), so after
-the first .zip deploy replaced the image function, the bootstrap stack was redeployed and
-`nzimageapi/jp2converter` was deleted by hand with
-`aws ecr delete-repository --region ap-southeast-2 --repository-name nzimageapi/jp2converter --force`.
+Lambda includes .zip code storage for free. ECR's free storage is a 12-month offer this account no
+longer has.
 
 ### `infra/bootstrap.yaml` owns the artefact bucket
 
@@ -138,7 +132,7 @@ window here. The bucket carries `DeletionPolicy: Retain` / `UpdateReplacePolicy:
 The gitignored `samconfig.toml` points the main stack at the bucket with
 `s3_bucket = "nzimageapi-sam-artifacts-686865771242-ap-southeast-2"` (which **replaces**
 `resolve_s3 = true`. The two are mutually exclusive, and `resolve_s3` is what made SAM
-auto-create its own unmanaged bucket). It no longer needs an `image_repositories` entry.
+auto-create its own unmanaged bucket).
 
 `.github/workflows/ci-cd.yml` cannot read `samconfig.toml`, so its deploy job reads the bucket
 from the bootstrap stack's `ArtifactBucketName` output and passes it as `--s3-bucket`, failing
