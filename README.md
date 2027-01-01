@@ -123,6 +123,9 @@ repo-root `.env` (see `.env.example`).
   workflow is run by hand. [`.claude/rules/build-test-deploy.md`](.claude/rules/build-test-deploy.md)
   covers the parameters, the artefact bucket and deploying by hand.
 
+[`docs/maintenance-notes.md`](docs/maintenance-notes.md) covers checking deploys, the pool in
+practice, and notes for dependency updates.
+
 ## Collections
 
 Images come from about 48 collections, weighted by size. Auckland Museum, Te Papa, Kura
