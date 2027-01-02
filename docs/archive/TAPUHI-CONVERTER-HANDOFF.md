@@ -5,7 +5,7 @@
 commit, and the production cutover. This doc is self-contained — a fresh session (or you)
 can resume from zero context using only what's below.
 
-Repo: `~/Developer/nzimageapi-lambda` · branch `main` · today is 2026-06-08.
+Repo: `nzimageapi-lambda` · branch `main` · today is 2026-06-08.
 
 ---
 
@@ -135,7 +135,7 @@ aws sts get-caller-identity   # confirms AWS creds
 
 ### 5b. Build + deploy (first run is guided; it writes the gitignored samconfig.toml)
 ```bash
-cd ~/Developer/nzimageapi-lambda
+cd nzimageapi-lambda   # the repo root
 export DIGITALNZ_API_KEY=$(grep '^DIGITALNZ_API_KEY=' .env | cut -d= -f2)
 export API_SECRET=$(grep '^SECRET=' .env | cut -d= -f2)
 
@@ -189,7 +189,7 @@ changes: `Research/.collection-reviewer-progress` (deleted), `Research/details-o
 (modified), `collection-reviewer-web/` (untracked).
 
 ```bash
-cd ~/Developer/nzimageapi-lambda
+cd nzimageapi-lambda   # the repo root
 
 # 6a. Persist the sweep state first (see §7), then stage explicitly:
 git add converter/ template.yaml Makefile \
@@ -251,7 +251,7 @@ Museum**. The per-collection loop is in `Research/highres/README.md`.
 
 ## 8. Reproduce the local tests (no AWS)
 ```bash
-cd ~/Developer/nzimageapi-lambda
+cd nzimageapi-lambda   # the repo root
 python3 -m venv .venv && .venv/bin/pip install 'Pillow==11.*'   # .venv is gitignored
 
 # (a) decoder smoke test
