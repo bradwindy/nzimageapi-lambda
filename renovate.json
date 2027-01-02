@@ -36,7 +36,7 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "Majors open a PR but never merge themselves: Bradley approves each major (his rule, 2026-12-13). Everything else still merges on its own once CI passes. See Renovate updates in CLAUDE.md. The caps below still hold back the majors that break things CI can't see.",
+      "description": "Majors open a PR but never merge themselves: the owner approves each major (rule since 2026-12-13). Everything else still merges on its own once CI passes. See Renovate updates in CLAUDE.md. The caps below still hold back the majors that break things CI can't see.",
       "matchUpdateTypes": ["major"],
       "automerge": false,
       "automergeType": "pr",
