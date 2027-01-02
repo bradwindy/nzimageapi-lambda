@@ -92,7 +92,7 @@ sam deploy                     # will prompt a changeset y/N, see below
 ```
 
 This environment has no tty for interactive prompts, so run `sam deploy --no-confirm-changeset`.
-Bradley pre-approves production deploys (CLAUDE.md, "Approvals"), so don't stop to show him the
+The owner pre-approves production deploys (CLAUDE.md, "Approvals"), so don't stop to show the owner the
 changeset. Read it yourself first (`sam deploy --no-execute-changeset` prints it) and only ask if
 it deletes something that holds data or adds a resource that can bill.
 
@@ -130,7 +130,7 @@ window here. The bucket carries `DeletionPolicy: Retain` / `UpdateReplacePolicy:
 ### The wiring
 
 The gitignored `samconfig.toml` points the main stack at the bucket with
-`s3_bucket = "nzimageapi-sam-artifacts-ACCOUNT_ID-ap-southeast-2"` (which **replaces**
+`s3_bucket` set to the bootstrap stack's `ArtifactBucketName` output (which **replaces**
 `resolve_s3 = true`. The two are mutually exclusive, and `resolve_s3` is what made SAM
 auto-create its own unmanaged bucket).
 

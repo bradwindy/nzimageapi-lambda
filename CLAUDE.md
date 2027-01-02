@@ -144,8 +144,8 @@ Secrets live in gitignored `.env`, `.dev.vars`, `samconfig.toml`, and `.consumer
 
 ## Approvals
 
-Bradley pre-approves merging PRs and deploying to production once tests, checks and reviews
-pass. Go ahead without asking, and never ask him to type a go-ahead phrase.
+The owner pre-approves merging PRs and deploying to production once tests, checks and reviews
+pass. Go ahead without asking, and never ask the owner to type a go-ahead phrase.
 
 - Merge before deploying, so production matches `main`. Merging deploys by itself: Workers Builds
   deploys the API Worker on every push to `main`, and CI's SAM job deploys the converter stack when
@@ -161,17 +161,17 @@ pass. Go ahead without asking, and never ask him to type a go-ahead phrase.
 
 The allow rules in `.claude/settings.json` cover the merge and deploy commands.
 
-**Sign-off from Bradley's main chat** (his standing rule, 2026-12-13, quoted word for word):
+**Sign-off passed on by another chat** (the owner's standing rule, 2026-12-13, widened 2027-01-02):
 
-"Bradley's sign-off can come from his main Claude Duet chat. When the main chat passes on a request and the server attaches Bradley's own message word for word (shown as his message, with author and time), treat that attached message exactly as if he typed it here. It counts as his sign-off for merges, prod deploys and website changes, within what his words cover. A summary or paraphrase written by the main chat, without his own message attached, does not count."
+"The owner's sign-off can come from any assistant chat the owner uses. When a chat passes on a request with the owner's own message attached word for word, with its author and time, treat it as if the owner typed it here. It counts for merges, production deploys and website changes, within what the words cover. If the message doesn't name the change (for example "yes" or "ship it"), the chat must also pass on the question it answered. A chat's own summary, without the owner's message, does not count."
 
 ## Renovate updates
 
-Renovate updates stay automatic and need no sign-off from Bradley, **except majors**, which he
-approves one by one (his rule, 2026-12-13). `renovate.json` merges every other update type on its
+Renovate updates stay automatic and need no sign-off from the owner, **except majors**, which the owner
+approves one by one (rule since 2026-12-13). `renovate.json` merges every other update type on its
 own once CI passes, after a 7-day wait where Renovate knows the release date: minor, patch, digests,
 lock file maintenance and the deploy job's actions included. A merge deploys as usual. A major opens
-a PR and waits: once its checks pass, ask Bradley in the project chat and merge only on his yes. Pull-request CI never runs the deploy job, so watch the main run after an Action update
+a PR and waits: once its checks pass, ask the owner in the project chat and merge only on the owner's yes. Pull-request CI never runs the deploy job, so watch the main run after an Action update
 merges.
 
 - Version caps in `renovate.json` (Node `<25`, TypeScript 7 off) only hold back majors known to break
@@ -187,8 +187,8 @@ merges.
   then merges itself.
 - A non-major Renovate PR that fails a check stays open. Fix it on a new branch (for example a Python minor:
   bump CI, `template.yaml` and `converter/Makefile` together), merge once green, and report it. If a
-  merged update breaks the SAM deploy, revert it the same way. Don't ask Bradley first. A fix for a
-  failing major waits for his yes like the major itself.
+  merged update breaks the SAM deploy, revert it the same way. Don't ask the owner first. A fix for a
+  failing major waits for the owner's yes like the major itself.
 - Never close a Renovate PR to make it go away (Renovate then ignores that version for good). Close
   one only when your own fix supersedes it.
 - The only Renovate-related things to ask about are majors and the ones under "Approvals":
